@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package raftRpcProctoc;	//所在的命名空间
+
+option cc_generic_services = true;  //开启stub服务
+
+// 日志实体
+message LogEntry{
+	bytes Command= 1;	//命令或日志的字节数据
+	int32 LogTerm = 2;	//任期号，表示最后的所在任期
+	int32 LogIndex = 3;	//索引号，表示最后一条日志的索引
+}
+
+// AppendEntriesArgs 由leader复制log条目，也可以当做是心跳连接，注释中的rf为leader节点
+// 主要用于追加日志或发送心跳，由leader节点发送给follower节点
+message AppendEntriesArgs{
+	// 下面几个参数和论文中相同
+	int32 Term = 1;					// 当前领导者的任期，若领导者的任期号小于follower
+	int32 LeaderId = 2;				// 领导者的节点ID
+	int32 PrevLogIndex = 3;			// 领导者日志条目的前一个日志索引，用于日志一致性检测，如果不匹配，leader逐步向前发送匹配
+	int32 PrevLogTerm = 4;			// 领导者日志条目的前一个日志任期
+	repeated LogEntry Entries = 5;	// 要附加的日志条目，repeated表示这是一个列表
+	int32 LeaderCommit = 6;			// 领导者已提交的日志索引，若follwer日志中有比LeaderCommit更小的条目，会进行提交
+}
+
+// AppendEntriesReply 论文中没有提及返回要设置哪些状态
+message AppendEntriesReply {
+	int32 Term =1;             // leader的term可能是与Follower不同的，
+	bool Success      =2;
+	int32 UpdateNextIndex = 3; //快速调整leader对应的nextIndex，用于leader和follower快速一致性
+	int32 AppState        =4; 	// 用来标识节点（网络）状态
+}
+
+// candidate节点请求投票时发送的消息
+message RequestVoteArgs  {
+	int32 Term         = 1;		// 候选人的任期
+	int32 CandidateId  = 2;		// 候选人的ID
+	int32 LastLogIndex = 3;		// 候选人最后一条日志的索引，只有大于等于其他candidate才能收到投票
+	int32 LastLogTerm  = 4;		// 候选人最后一条日志的任期，同上
+}
+
+// RequestVoteReply
+// example RequestVote RPC reply structure.
+// field names must start with capital letters!
+message RequestVoteReply  {
+	// Your data here (2A).
+	int32 Term        =1;	// 当前任期号，若候选人小于投票者，投票者拒绝投票，并且候选人需要更新自己的任期号
+	bool VoteGranted  =2;	// 是否授予选票
+	int32 VoteState   =3;	// 投票状态，可以附带更多信息，例如帮助候选者理解为什么投票被拒绝
+}
+
+// leader向follower发送安装快照的请求
+/*
+快照通常有如下作用：
+通常是leader生成快照，然后发送给fowller使用
+	1.减少内存和磁盘占用，可以通过将已提交的日志压缩成一个快照来释放存储空间
+	2.加速节点恢复，可以通过传递快照来加速落后节点的同步日志过程
+
+*/
+message InstallSnapshotRequest  {
+	int32 LeaderId                 =1;	// 当前leaderid
+	int32 Term                     =2;	// 当前任期term
+	int32 LastSnapShotIncludeIndex =3;	// 最后一个快照包含的日志条目的索引，用于follower判断是否接收快照
+	int32 LastSnapShotIncludeTerm  =4;	// 表示最后一个快照所包含的日志条目的任期
+	bytes Data                     =5;	// 快照信息，当然是用bytes来传递，把某个时刻整个kv数据库的状态序列化保存
+}
+
+// InstallSnapshotResponse 只用返回Term，因为对于快照只要Term是符合的就是无条件接受的
+message InstallSnapshotResponse  {
+	int32 Term  = 1;					// 当前的任期
+}
+
+// 只有raft节点之间才会涉及rpc通信，其实是leader或candidate向fowller发送日志更新或快照请求
+service raftRpc  
+{
+    rpc AppendEntries(AppendEntriesArgs) returns(AppendEntriesReply);				//leader向follower追加日志和心跳检测机制
+    rpc InstallSnapshot (InstallSnapshotRequest) returns (InstallSnapshotResponse);	//leader向follower安装快照
+    rpc RequestVote (RequestVoteArgs) returns (RequestVoteReply);					// candidate向follower请求投票
+}

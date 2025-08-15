@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package RPC;
+
+message RpcHeader
+{
+	/*
+	路由请求：service_name + method_name 唯一确定服务端的方法。
+	高效解析：args_size 明确参数边界，无需依赖分隔符或特殊结束标记。
+	协议扩展性：未来可通过新增字段（如 metadata）传递额外信息，不影响现有逻辑。
+	*/
+    bytes service_name = 1;
+    bytes method_name = 2;
+    uint32 args_size = 3; //这里虽然是uint32，但是protobuf编码的时候默认就是变长编码，可见：https://www.cnblogs.com/yangwenhuan/p/10328960.html
+}
